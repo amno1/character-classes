@@ -1,0 +1,930 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{makeidx}
+\usepackage[colorlinks=true,linkcolor=accent,urlcolor=accent,citecolor=accent,bookmarksopen=true]{hyperref}
+
+\makeindex
+
+\definecolor{accent}{HTML}{1E3A5F}
+\definecolor{muted}{HTML}{555555}
+\definecolor{rulegray}{HTML}{CCCCCC}
+
+% --- CLHS / dpANS3R Formatting Macros ---
+\newcommand{\clsym}[1]{\texttt{\textbf{#1}}}
+\newcommand{\clref}[1]{\hyperref[dict:#1]{\clsym{#1}}}
+\newcommand{\clparam}[1]{\textit{#1}}
+\newcommand{\clterm}[1]{\textit{#1}}
+\newcommand{\cltype}[1]{\texttt{#1}}
+\newcommand{\clkw}[1]{\texttt{:#1}}
+\newcommand{\evalsto}{\ensuremath{\rightarrow}}
+
+% Dictionary Entry Environment matching Section 1.4.4 of dpANS3R
+\newenvironment{cldict}[2]{%
+  \par\vspace{1.1em}\noindent\begin{minipage}{\textwidth}%
+  \phantomsection\label{dict:#1}%
+  \addcontentsline{toc}{subsection}{\texorpdfstring{\texttt{#1} (\textit{#2})}{#1 (#2)}}%
+  \index{#1@\texttt{#1} (\textit{#2})}%
+  \color{accent}\rule{\textwidth}{1.0pt}\color{black}\par\vspace{0.25em}%
+  {\large\textbf{\texttt{#1}}} \hfill {\normalsize\textit{\color{muted}#2}}\par%
+  \vspace{0.2em}\color{rulegray}\rule{\textwidth}{0.5pt}\color{black}\par\vspace{0.4em}%
+}{%
+  \end{minipage}\par\vspace{0.6em}%
+}
+
+\newcommand{\clfield}[1]{%
+  \vspace{0.4em}\noindent\textbf{#1:}\par\nopagebreak\noindent\ignorespaces%
+}
+
+\lstset{
+  language=Lisp,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\bfseries,
+  commentstyle=\itshape\color{muted},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=1.5em
+}
+
+\title{\textbf{The \texttt{CHARACTER-CLASSES} Package:\\
+POSIX and Unicode Character Class Predicates for Common Lisp}}
+\author{Specification (dpANS3R / CLHS Style)}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Introduction and Motivation}
+
+ANSI Common Lisp defines a core set of character predicates in Section~13.2
+(\clsym{cl:alpha-char-p}, \clsym{cl:alphanumericp}, \clsym{cl:digit-char-p},
+\clsym{cl:graphic-char-p}, \clsym{cl:lower-case-p}, \clsym{cl:standard-char-p},
+and \clsym{cl:upper-case-p}), but omits several classes required by POSIX.1
+bracket expressions, text-processing utilities, and Unicode Technical
+Standard~\#18 (UTS~\#18, Annex~C), and provides no standard mechanism for
+switching between strict 7-bit ASCII and Unicode classification rules.
+
+The \texttt{CHARACTER-CLASSES} package (nicknamed \texttt{POSIX-CHAR-CLASSES})
+provides a complete, standalone, zero-dependency, CLHS-idiomatic set of
+repertoire-aware predicates covering all 12 POSIX.1 character classes plus the
+extensions \texttt{[:ascii:]}, \texttt{[:nonascii:]}, \texttt{[:odigit:]},
+\texttt{[:word:]}, and \clsym{newline-char-p}, without shadowing any symbols
+from the \texttt{COMMON-LISP} package so callers can safely
+\texttt{(:use \#:cl \#:character-classes)}.
+
+\subsection{Repertoire Designators and Predicate Arity}
+
+Thirteen predicates in this package are repertoire-aware boolean predicates
+accepting \texttt{(\clparam{character} \&optional \clparam{repertoire})}, where
+\clparam{repertoire} is a \clterm{repertoire designator} specifying the
+character set and classification rules to apply. By contrast,
+\clsym{ascii-char-p}, \clsym{octal-digit-char-p}, and \clsym{hex-digit-char-p}
+take a single \clparam{character} argument: \clsym{ascii-char-p} tests 7-bit
+ASCII membership, and \clsym{octal-digit-char-p} and \clsym{hex-digit-char-p}
+mirror \clsym{cl:digit-char-p} by returning numeric weights ($0$--$7$ and
+$0$--$15$, respectively) or \clsym{nil} for strictly ASCII radix digits
+regardless of locale or repertoire.
+
+A \clterm{repertoire designator} is one of the following:
+
+\begin{itemize}
+  \item The keyword \clkw{unicode}, which classifies characters according to
+        Unicode Character Database (UCD) General Categories and binary
+        properties in accordance with UTS~\#18 Annex~C.
+  \item The keyword \clkw{ascii}, which restricts the predicate strictly to
+        7-bit ASCII characters (\clsym{cl:char-code} strictly less than
+        \texttt{128}).
+  \item The keyword \clkw{base-char}, which evaluates the character under
+        \clkw{unicode} rules if and only if it is of type \cltype{base-char}.
+  \item A \cltype{sequence} containing \clterm{characters} (analogous to a
+        \clparam{character-bag} in \clsym{cl:string-trim}), in which case the
+        predicate returns \clterm{true} if and only if the character is an
+        element of that sequence under \clsym{cl:char=} (with $O(n)$ scan cost
+        proportional to the length of the sequence).
+\end{itemize}
+
+All predicates accept characters within the host implementation's
+\clsym{cl:char-code-limit} bounds
+($0 \le \textrm{code} < \clsym{cl:char-code-limit}$).
+
+\subsection{Correspondence with POSIX Character Classes}
+
+Table~\ref{tab:posix-map} summarizes the mapping between POSIX.1 / PCRE
+character classes and the operators exported by \texttt{CHARACTER-CLASSES}.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{POSIX Class} & \textbf{Package Operator} & \textbf{Notes} \\
+\midrule
+\texttt{[:alnum:]}    & \clref{alphanumeric-char-p}  & \clref{alphabetic-char-p} $\cup$ \clref{decimal-digit-char-p}. \\
+\texttt{[:alpha:]}    & \clref{alphabetic-char-p}    & Unicode \texttt{Alphabetic} / ASCII \texttt{A-Za-z}. \\
+\texttt{[:ascii:]}    & \clref{ascii-char-p}         & Non-POSIX extension; code points $0$--$127$. \\
+\texttt{[:blank:]}    & \clref{blank-char-p}         & Horizontal whitespace (\texttt{U+0009}, \texttt{Zs}). \\
+\texttt{[:cntrl:]}    & \clref{control-char-p}       & Control characters (\texttt{Cc}). \\
+\texttt{[:digit:]}    & \clref{decimal-digit-char-p} & Unicode \texttt{Nd} / ASCII \texttt{0-9}. \\
+\texttt{[:graph:]}    & \clref{visible-char-p}       & Excludes spaces (unlike \clsym{cl:graphic-char-p}). \\
+\texttt{[:lower:]}    & \clref{lowercase-char-p}     & Unicode \texttt{Lowercase} / ASCII \texttt{a-z}. \\
+\texttt{[:nonascii:]} & \texttt{(not (ascii-char-p c))} & Non-POSIX extension; complement of \clref{ascii-char-p}. \\
+\texttt{[:odigit:]}   & \clref{octal-digit-char-p}   & Non-POSIX extension; 1-arg, returns weight $0$--$7$. \\
+\texttt{[:print:]}    & \clref{printing-char-p}      & \clref{visible-char-p} $\cup$ \clref{blank-char-p} $\setminus$ \clref{control-char-p}. \\
+\texttt{[:punct:]}    & \clref{punctuation-char-p}   & General Categories \texttt{P*} and \texttt{S*}. \\
+\texttt{[:space:]}    & \clref{whitespace-char-p}    & Horizontal and vertical whitespace. \\
+\texttt{[:upper:]}    & \clref{uppercase-char-p}     & Unicode \texttt{Uppercase} / ASCII \texttt{A-Z}. \\
+\texttt{[:word:]}     & \clref{word-char-p}          & Non-POSIX extension; \texttt{Alphabetic}, \texttt{Nd}, \texttt{M*}, \texttt{Pc}. \\
+\texttt{[:xdigit:]}   & \clref{hex-digit-char-p}     & 1-arg; returns weight $0$--$15$ for ASCII \texttt{0-9A-Fa-f}. \\
+\bottomrule
+\end{tabular}
+\caption{Mapping of POSIX Character Classes to \texttt{CHARACTER-CLASSES} Operators}
+\label{tab:posix-map}
+\end{table}
+
+\newpage
+\section{Dictionary Entries}
+
+% --- *DEFAULT-CHAR-REPERTOIRE* ---
+\begin{cldict}{*default-char-repertoire*}{Variable}
+
+\clfield{Value Type}
+A \clterm{repertoire designator}.
+
+\clfield{Initial Value}
+\clkw{unicode}.
+
+\clfield{Description}
+Determines the default \clparam{repertoire} used by repertoire-aware
+classification predicates when no explicit \clparam{repertoire} argument is
+supplied.
+
+\clfield{Examples}
+\begin{lstlisting}
+(whitespace-char-p (code-char #x00A0)) => T
+(let ((*default-char-repertoire* :ascii))
+  (whitespace-char-p (code-char #x00A0))) => NIL
+\end{lstlisting}
+
+\end{cldict}
+
+% --- +UNICODE-VERSION+ ---
+\begin{cldict}{+unicode-version+}{Constant Variable}
+
+\clfield{Constant Value}
+A \cltype{string} naming the Unicode Standard version (for example,
+\texttt{"18.0.0"}).
+
+\clfield{Description}
+Identifies the version of the Unicode Character Database from which the
+compiled property tables in \texttt{CHARACTER-CLASSES} were generated.
+
+\end{cldict}
+
+% --- ALPHABETIC-CHAR-P ---
+\begin{cldict}{alphabetic-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{alphabetic-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is an alphabetic character
+according to \clparam{repertoire}; otherwise, returns \clterm{false}.
+Corresponds to POSIX \texttt{[:alpha:]}.
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} for \texttt{A}--\texttt{Z} and \texttt{a}--\texttt{z}.
+  \item Under \clkw{unicode}, returns \clterm{true} for any character with the Unicode \texttt{Alphabetic} binary property.
+  \item Under \clkw{base-char}, applies \clkw{unicode} rules if \clparam{character} is a \cltype{base-char}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(alphabetic-char-p #\A :ascii) => T
+(alphabetic-char-p (code-char #x00E9) :unicode) => T
+(alphabetic-char-p (code-char #x00E9) :ascii) => NIL
+(alphabetic-char-p (code-char #x0345) :unicode) => T
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{alphanumeric-char-p}, \clsym{lowercase-char-p}, \clsym{uppercase-char-p},
+\clsym{cl:alpha-char-p}.
+
+\clfield{Notes}
+Under \clkw{unicode}, \clsym{alphabetic-char-p} follows the Unicode
+\texttt{Alphabetic} binary property (including \texttt{Other\_Alphabetic} marks
+and symbols such as \texttt{U+0345} and \texttt{U+24B6}). ANSI
+\clsym{cl:alpha-char-p} is implementation-defined outside standard characters
+and does not support \clparam{repertoire} switching.
+
+\end{cldict}
+
+% --- ALPHANUMERIC-CHAR-P ---
+\begin{cldict}{alphanumeric-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{alphanumeric-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is an alphanumeric character
+according to \clparam{repertoire}; otherwise, returns \clterm{false}.
+Corresponds to POSIX \texttt{[:alnum:]}.
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} for \texttt{0}--\texttt{9}, \texttt{A}--\texttt{Z}, and \texttt{a}--\texttt{z}.
+  \item Under \clkw{unicode} and \clkw{base-char}, equivalent to \texttt{(or (alphabetic-char-p c r) (decimal-digit-char-p c r))}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(alphanumeric-char-p #\7 :ascii) => T
+(alphanumeric-char-p (code-char #x0660) :unicode) => T
+(alphanumeric-char-p (code-char #x0660) :ascii) => NIL
+(alphanumeric-char-p #\_ :unicode) => NIL
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{alphabetic-char-p}, \clsym{decimal-digit-char-p}, \clsym{word-char-p},
+\clsym{cl:alphanumericp}.
+
+\end{cldict}
+
+% --- ASCII-CHAR-P ---
+\begin{cldict}{ascii-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{ascii-char-p} \clparam{character} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is a 7-bit ASCII character
+(\texttt{(< (cl:char-code \clparam{character}) 128)}); otherwise, returns
+\clterm{false}. Corresponds to the non-POSIX extension \texttt{[:ascii:]}.
+
+\clfield{Examples}
+\begin{lstlisting}
+(ascii-char-p #\A) => T
+(ascii-char-p (code-char 0)) => T
+(ascii-char-p (code-char 127)) => T
+(ascii-char-p (code-char #x00E9)) => NIL
+\end{lstlisting}
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}.
+
+\clfield{See Also}
+\clsym{cl:standard-char-p}, \clsym{cl:base-char-p}.
+
+\clfield{Notes}
+Unlike \clsym{cl:standard-char-p}, \clsym{ascii-char-p} returns \clterm{true}
+for ASCII control characters (codes $0$ through $31$ and $127$).
+
+\end{cldict}
+
+% --- BLANK-CHAR-P ---
+\begin{cldict}{blank-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{blank-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is a horizontal whitespace
+character according to \clparam{repertoire}; otherwise, returns \clterm{false}.
+Corresponds to POSIX \texttt{[:blank:]} and UTS~\#18 Annex~C.
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} only for \texttt{\#\textbackslash Space} (\texttt{U+0020}) and \texttt{\#\textbackslash Tab} (\texttt{U+0009}).
+  \item Under \clkw{unicode}, returns \clterm{true} for \texttt{\#\textbackslash Tab} and any character in Unicode General Category \texttt{Zs} (Space Separator).
+  \item Under \clkw{base-char}, applies \clkw{unicode} rules if \clparam{character} is a \cltype{base-char}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(blank-char-p #\Space) => T
+(blank-char-p #\Tab) => T
+(blank-char-p #\Newline) => NIL
+(blank-char-p (code-char #x3000) :unicode) => T
+(blank-char-p (code-char #x3000) :ascii) => NIL
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{newline-char-p}, \clsym{whitespace-char-p}, \clsym{cl:string-trim}.
+
+\end{cldict}
+
+% --- CONTROL-CHAR-P ---
+\begin{cldict}{control-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{control-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is a control character according
+to \clparam{repertoire}; otherwise, returns \clterm{false}. Corresponds to
+POSIX \texttt{[:cntrl:]}.
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} for codes $0$ through $31$ and $127$ (\texttt{\#\textbackslash Rubout}).
+  \item Under \clkw{unicode}, returns \clterm{true} for characters with Unicode General Category \texttt{Cc} (\texttt{U+0000..U+001F} and \texttt{U+007F..U+009F}).
+  \item Under \clkw{base-char}, applies \clkw{unicode} rules if \clparam{character} is a \cltype{base-char}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(control-char-p (code-char 0) :ascii) => T
+(control-char-p (code-char #x0085) :unicode) => T
+(control-char-p (code-char #x0085) :ascii) => NIL
+(control-char-p #\Space :unicode) => NIL
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{cl:graphic-char-p}, \clsym{printing-char-p}, \clsym{visible-char-p}.
+
+\end{cldict}
+
+% --- DECIMAL-DIGIT-CHAR-P ---
+\begin{cldict}{decimal-digit-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{decimal-digit-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is a decimal digit character
+according to \clparam{repertoire}; otherwise, returns \clterm{false}.
+Corresponds to POSIX \texttt{[:digit:]} (UTS~\#18 \texttt{Nd}).
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} for \texttt{\#\textbackslash 0} through \texttt{\#\textbackslash 9} (codes $48$--$57$).
+  \item Under \clkw{unicode}, returns \clterm{true} for any character with Unicode General Category \texttt{Nd} (Decimal Number).
+  \item Under \clkw{base-char}, applies \clkw{unicode} rules if \clparam{character} is a \cltype{base-char}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(decimal-digit-char-p #\7) => T
+(decimal-digit-char-p (code-char #x0660) :unicode) => T
+(decimal-digit-char-p (code-char #x0660) :ascii) => NIL
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{cl:digit-char-p}, \clsym{octal-digit-char-p}, \clsym{hex-digit-char-p}.
+
+\clfield{Notes}
+\clsym{decimal-digit-char-p} is a 2-argument repertoire-aware boolean predicate
+(\clkw{ascii} \texttt{0}--\texttt{9} / \clkw{unicode} \texttt{Nd}), whereas
+\clsym{octal-digit-char-p} and \clsym{hex-digit-char-p} are 1-argument ASCII
+weight-returning predicates mirroring \clsym{cl:digit-char-p}.
+
+\end{cldict}
+
+% --- HEX-DIGIT-CHAR-P ---
+\begin{cldict}{hex-digit-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{hex-digit-char-p} \clparam{character} \evalsto{} \clparam{weight}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{weight}---an integer between $0$ and $15$ inclusive, or \clsym{nil}.
+
+\clfield{Description}
+Tests whether \clparam{character} is an ASCII hexadecimal digit
+(\texttt{0}--\texttt{9}, \texttt{A}--\texttt{F}, or \texttt{a}--\texttt{f})
+and, if so, returns its numeric weight as an integer between $0$ and $15$
+inclusive; otherwise returns \clsym{nil}. Corresponds to POSIX
+\texttt{[:xdigit:]}.
+
+\clfield{Examples}
+\begin{lstlisting}
+(hex-digit-char-p #\9) => 9
+(hex-digit-char-p #\a) => 10
+(hex-digit-char-p #\F) => 15
+(hex-digit-char-p #\G) => NIL
+\end{lstlisting}
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}.
+
+\clfield{See Also}
+\clsym{cl:digit-char-p}, \clsym{decimal-digit-char-p}, \clsym{octal-digit-char-p}.
+
+\clfield{Notes}
+Like \clsym{octal-digit-char-p}, \clsym{hex-digit-char-p} is strictly ASCII and
+takes a single \clparam{character} argument regardless of locale or
+\clsym{*default-char-repertoire*}, mirroring \clsym{cl:digit-char-p} with radix
+\texttt{16}.
+
+\end{cldict}
+
+% --- LOWERCASE-CHAR-P ---
+\begin{cldict}{lowercase-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{lowercase-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is a lowercase alphabetic
+character according to \clparam{repertoire}; otherwise, returns \clterm{false}.
+Corresponds to POSIX \texttt{[:lower:]}.
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} for \texttt{a}--\texttt{z} (codes $97$--$122$).
+  \item Under \clkw{unicode}, returns \clterm{true} for any character with the Unicode \texttt{Lowercase} binary property.
+  \item Under \clkw{base-char}, applies \clkw{unicode} rules if \clparam{character} is a \cltype{base-char}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(lowercase-char-p #\a :ascii) => T
+(lowercase-char-p #\A :ascii) => NIL
+(lowercase-char-p (code-char #x00E9) :unicode) => T
+(lowercase-char-p (code-char #x00AA) :unicode) => T
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{uppercase-char-p}, \clsym{alphabetic-char-p}, \clsym{cl:lower-case-p}.
+
+\clfield{Notes}
+Under \clkw{unicode}, \clsym{lowercase-char-p} uses the Unicode
+\texttt{Lowercase} binary property (including \texttt{Other\_Lowercase}
+characters such as \texttt{U+00AA}), which is broader than General Category
+\texttt{Ll} and distinct from \clsym{cl:lower-case-p}.
+
+\end{cldict}
+
+% --- NEWLINE-CHAR-P ---
+\begin{cldict}{newline-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{newline-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is a vertical line-terminating
+character according to \clparam{repertoire}; otherwise, returns \clterm{false}.
+Corresponds to single-character line boundaries in UTS~\#18 Requirement RL1.6.
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} for \texttt{U+000A} (\texttt{\#\textbackslash Newline}), \texttt{U+000B} (\texttt{\#\textbackslash Vt}), \texttt{U+000C} (\texttt{\#\textbackslash Page}), and \texttt{U+000D} (\texttt{\#\textbackslash Return}).
+  \item Under \clkw{unicode}, returns \clterm{true} for all \clkw{ascii} line terminators plus \texttt{U+0085} (Next Line), \texttt{U+2028} (Line Separator), and \texttt{U+2029} (Paragraph Separator).
+  \item Under \clkw{base-char}, applies \clkw{unicode} rules if \clparam{character} is a \cltype{base-char}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(newline-char-p #\Newline) => T
+(newline-char-p #\Space) => NIL
+(newline-char-p (code-char #x2028) :unicode) => T
+(newline-char-p (code-char #x2028) :ascii) => NIL
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{blank-char-p}, \clsym{whitespace-char-p}, \clsym{cl:terpri},
+\clsym{cl:fresh-line}.
+
+\clfield{Notes}
+For \clkw{ascii}, \clkw{unicode}, and \clkw{base-char}, \clsym{blank-char-p}
+and \clsym{newline-char-p} form a disjoint partition of
+\clsym{whitespace-char-p}. When counting lines in a stream or buffer, callers
+should treat an adjacent \texttt{\#\textbackslash Return} followed immediately
+by \texttt{\#\textbackslash Newline} (\texttt{U+000D U+000A}) as a single line
+boundary per UTS~\#18 RL1.6.
+
+\end{cldict}
+
+% --- OCTAL-DIGIT-CHAR-P ---
+\begin{cldict}{octal-digit-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{octal-digit-char-p} \clparam{character} \evalsto{} \clparam{weight}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{weight}---an integer between $0$ and $7$ inclusive, or \clsym{nil}.
+
+\clfield{Description}
+Tests whether \clparam{character} is an ASCII octal digit
+(\texttt{\#\textbackslash 0} through \texttt{\#\textbackslash 7}) and, if so,
+returns its numeric weight as an integer between $0$ and $7$ inclusive;
+otherwise returns \clsym{nil}. Corresponds to the non-POSIX extension
+\texttt{[:odigit:]}.
+
+\clfield{Examples}
+\begin{lstlisting}
+(octal-digit-char-p #\0) => 0
+(octal-digit-char-p #\7) => 7
+(octal-digit-char-p #\8) => NIL
+(remove-if-not #'octal-digit-char-p "9807a") => "07"
+\end{lstlisting}
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}.
+
+\clfield{See Also}
+\clsym{cl:digit-char-p}, \clsym{decimal-digit-char-p}, \clsym{hex-digit-char-p}.
+
+\clfield{Notes}
+Neither POSIX.1, PCRE2, nor UTS~\#18 defines an octal character class;
+\texttt{[:odigit:]} is provided as a non-POSIX extension alongside
+\texttt{[:ascii:]} and \texttt{[:word:]}. Because \texttt{0} is truthy in
+Common Lisp, \clsym{octal-digit-char-p} can be passed directly to higher-order
+predicates such as \clsym{cl:find-if}, \clsym{cl:position-if-not}, and
+\clsym{cl:remove-if-not}, while returning the digit weight directly for escape
+and integer parsers.
+
+\end{cldict}
+
+% --- PRINTING-CHAR-P ---
+\begin{cldict}{printing-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{printing-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is a printing character according
+to \clparam{repertoire}; otherwise, returns \clterm{false}. Corresponds to
+POSIX \texttt{[:print:]} (UTS~\#18 Annex~C).
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} for codes $32$ through $126$.
+  \item Under \clkw{unicode}, excludes control (\texttt{Cc}), surrogate (\texttt{Cs}), unassigned (\texttt{Cn}), and line/paragraph separators (\texttt{Zl}, \texttt{Zp}), while retaining Private Use (\texttt{Co}) and Format (\texttt{Cf}) characters.
+  \item Under \clkw{ascii}, \clkw{unicode}, and \clkw{base-char}, equivalent to \texttt{(and (or (visible-char-p c r) (blank-char-p c r)) (not (control-char-p c r)))}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(printing-char-p #\Space) => T
+(printing-char-p #\Tab) => NIL
+(printing-char-p #\Newline) => NIL
+(printing-char-p (code-char #x00A0) :unicode) => T
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{visible-char-p}, \clsym{blank-char-p}, \clsym{control-char-p},
+\clsym{cl:graphic-char-p}.
+
+\end{cldict}
+
+% --- PUNCTUATION-CHAR-P ---
+\begin{cldict}{punctuation-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{punctuation-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is a punctuation or symbol
+character according to \clparam{repertoire}; otherwise, returns \clterm{false}.
+Corresponds to POSIX \texttt{[:punct:]}.
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} for codes $33$--$47$, $58$--$64$, $91$--$96$, and $123$--$126$.
+  \item Under \clkw{unicode}, returns \clterm{true} for any character whose Unicode General Category is Punctuation (\texttt{Pc}, \texttt{Pd}, \texttt{Pe}, \texttt{Pf}, \texttt{Pi}, \texttt{Po}, \texttt{Ps}) or Symbol (\texttt{Sc}, \texttt{Sk}, \texttt{Sm}, \texttt{So}) per UTS~\#18 Annex~C.
+  \item Under \clkw{base-char}, applies \clkw{unicode} rules if \clparam{character} is a \cltype{base-char}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(punctuation-char-p #\! :ascii) => T
+(punctuation-char-p #\_ :ascii) => T
+(punctuation-char-p (code-char #x2014) :unicode) => T
+(punctuation-char-p (code-char #x20AC) :unicode) => T
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{alphanumeric-char-p}, \clsym{visible-char-p}.
+
+\end{cldict}
+
+% --- UPPERCASE-CHAR-P ---
+\begin{cldict}{uppercase-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{uppercase-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is an uppercase alphabetic
+character according to \clparam{repertoire}; otherwise, returns \clterm{false}.
+Corresponds to POSIX \texttt{[:upper:]}.
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} for \texttt{A}--\texttt{Z} (codes $65$--$90$).
+  \item Under \clkw{unicode}, returns \clterm{true} for any character with the Unicode \texttt{Uppercase} binary property.
+  \item Under \clkw{base-char}, applies \clkw{unicode} rules if \clparam{character} is a \cltype{base-char}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(uppercase-char-p #\A :ascii) => T
+(uppercase-char-p #\a :ascii) => NIL
+(uppercase-char-p (code-char #x00C9) :unicode) => T
+(uppercase-char-p (code-char #x00C9) :ascii) => NIL
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{lowercase-char-p}, \clsym{alphabetic-char-p}, \clsym{cl:upper-case-p}.
+
+\clfield{Notes}
+Under \clkw{unicode}, \clsym{uppercase-char-p} uses the Unicode
+\texttt{Uppercase} binary property (including \texttt{Other\_Uppercase}
+characters), which is broader than General Category \texttt{Lu} and distinct
+from \clsym{cl:upper-case-p}.
+
+\end{cldict}
+
+% --- VISIBLE-CHAR-P ---
+\begin{cldict}{visible-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{visible-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is a visible graphic character
+according to \clparam{repertoire}; otherwise, returns \clterm{false}.
+Corresponds to POSIX \texttt{[:graph:]} (UTS~\#18 Annex~C).
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} for codes $33$ through $126$.
+  \item Under \clkw{unicode}, excludes control (\texttt{Cc}), surrogate (\texttt{Cs}), unassigned (\texttt{Cn}), and \texttt{White\_Space} characters (including \texttt{Zs}, \texttt{Zl}, \texttt{Zp}), while retaining Private Use (\texttt{Co}) and Format (\texttt{Cf}) characters.
+  \item Under \clkw{base-char}, applies \clkw{unicode} rules if \clparam{character} is a \cltype{base-char}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(visible-char-p #\A) => T
+(visible-char-p #\Space) => NIL
+(visible-char-p (code-char #xE000) :unicode) => T
+(visible-char-p (code-char #x00A0) :unicode) => NIL
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{printing-char-p}, \clsym{whitespace-char-p}, \clsym{cl:graphic-char-p}.
+
+\clfield{Notes}
+In ANSI Common Lisp, \clsym{cl:graphic-char-p} returns \clterm{true} for
+\texttt{\#\textbackslash Space}, aligning with \texttt{[:print:]} rather than
+\texttt{[:graph:]}. \clsym{visible-char-p} provides POSIX \texttt{[:graph:]}
+semantics without altering \clsym{cl:graphic-char-p}.
+
+\end{cldict}
+
+% --- WHITESPACE-CHAR-P ---
+\begin{cldict}{whitespace-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{whitespace-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is a horizontal or vertical
+whitespace character according to \clparam{repertoire}; otherwise, returns
+\clterm{false}. Corresponds to POSIX \texttt{[:space:]}.
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} for codes $9$ through $13$ and $32$.
+  \item Under \clkw{unicode}, returns \clterm{true} for all characters possessing the Unicode \texttt{White\_Space} binary property.
+  \item Under \clkw{base-char}, applies \clkw{unicode} rules if \clparam{character} is a \cltype{base-char}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(whitespace-char-p #\Newline) => T
+(whitespace-char-p (code-char #x2028) :unicode) => T
+(whitespace-char-p (code-char #x2028) :ascii) => NIL
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{blank-char-p}, \clsym{newline-char-p},
+\clsym{cl:read-preserving-whitespace}.
+
+\clfield{Notes}
+\clsym{whitespace-char-p} tests character repertoire properties and is
+independent of the syntax type of \clparam{character} in the current readtable.
+
+\end{cldict}
+
+% --- WORD-CHAR-P ---
+\begin{cldict}{word-char-p}{Function}
+
+\clfield{Syntax}
+\clsym{word-char-p} \clparam{character} \texttt{\&optional} \clparam{repertoire} \evalsto{} \clparam{generalized-boolean}
+
+\clfield{Arguments and Values}
+\clparam{character}---a \cltype{character}.\\
+\clparam{repertoire}---a \clterm{repertoire designator}. The default is the value of \clsym{*default-char-repertoire*}.\\
+\clparam{generalized-boolean}---a \clterm{generalized boolean}.
+
+\clfield{Description}
+Returns \clterm{true} if \clparam{character} is a word-constituent character
+according to \clparam{repertoire}; otherwise, returns \clterm{false}.
+Corresponds to POSIX/PCRE \texttt{[:word:]}.
+
+\begin{itemize}
+  \item Under \clkw{ascii}, returns \clterm{true} for ASCII alphanumerics and \texttt{\#\textbackslash\_} (\texttt{U+005F}).
+  \item Under \clkw{unicode}, returns \clterm{true} for characters with the Unicode \texttt{Alphabetic} property or General Categories \texttt{Nd}, \texttt{Mn}, \texttt{Mc}, \texttt{Me}, or \texttt{Pc}.
+  \item Under \clkw{base-char}, applies \clkw{unicode} rules if \clparam{character} is a \cltype{base-char}.
+  \item Under a \cltype{sequence}, returns \clterm{true} if \clparam{character} is an element of \clparam{repertoire} under \clsym{cl:char=}.
+\end{itemize}
+
+\clfield{Examples}
+\begin{lstlisting}
+(word-char-p #\_ :ascii) => T
+(word-char-p #\- :ascii) => NIL
+(word-char-p (code-char #x0301) :unicode) => T
+\end{lstlisting}
+
+\clfield{Affected By}
+\clsym{*default-char-repertoire*}.
+
+\clfield{Exceptional Situations}
+Signals an error of type \cltype{type-error} if \clparam{character} is not a
+\cltype{character}, or if \clparam{repertoire} is not a valid
+\clterm{repertoire designator}.
+
+\clfield{See Also}
+\clsym{alphanumeric-char-p}, \clsym{alphabetic-char-p}.
+
+\end{cldict}
+
+\newpage
+\phantomsection
+\addcontentsline{toc}{section}{Index}
+\printindex
+
+\end{document}
