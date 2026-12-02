@@ -1,6 +1,6 @@
 # CHARACTER-CLASSES
 
-`CHARACTER-CLASSES` (also nicknamed `POSIX-CHAR-CLASSES`) is a small, standalone, portable, zero-dependency Common Lisp library that attempts to provide clean, CLHS-idiomatic character predicates missing in Common Lisp standard. It provides all twelve POSIX.1 character classes alongside a few practical extensions—`ascii-char-p`, `octal-digit-char-p`, `word-char-p`, and `newline-char-p`—without shadowing a single symbol from `COMMON-LISP`, so it is possible to `(:use #:cl #:character-classes)` without collisions. The main idea is to *complement* already existing Common Lisp character predicates.
+`CHARACTER-CLASSES` (also nicknamed `POSIX-CHAR-CLASSES`) is a small, standalone, portable, zero-dependency Common Lisp library that attempts to provide clean, CLHS-idiomatic character predicates missing in Common Lisp standard. It provides all [twelve POSIX.1 character classes](https://pubs.opengroup.org/onlinepubs/9699919799.2018edition/basedefs/V1_chap09.html) alongside a few practical extensions—`ascii-char-p`, `octal-digit-char-p`, `word-char-p`, and `newline-char-p`—without shadowing a single symbol from `COMMON-LISP`, so it is possible to `(:use #:cl #:character-classes)` without collisions. The main idea is to *complement* already existing Common Lisp character predicates.
 
 ## Motivation
 
