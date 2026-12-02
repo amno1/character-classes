@@ -546,31 +546,6 @@
                    t)))))
   t)
 
-(deftest unboxed.code-point-helpers-and-utf8-lead-mask
-  (let ((mask (guaranteed-visible-utf8-lead-mask)))
-    (and (typep mask '(unsigned-byte 64))
-         (eql mask #x00005BF00F0F9FFC)
-         (not (logbitp (- #xC0 #xC0) mask))
-         (not (logbitp (- #xC1 #xC0) mask))
-         (logbitp (- #xC2 #xC0) mask)
-         (logbitp (- #xE4 #xC0) mask)
-         (not (logbitp (- #xF0 #xC0) mask))
-         (loop for cp from 0 below 256
-               for ch = (code-char cp)
-               always (and (eq (unicode-visible-code-p cp)
-                               (not (null (visible-char-p ch :unicode))))
-                           (eq (unicode-whitespace-code-p cp)
-                               (not (null (whitespace-char-p ch :unicode))))))
-         ;; Spot-check non-BMP & boundary Unicode points
-         (unicode-visible-code-p #x4E00)
-         (unicode-visible-code-p #x1F600)
-         (not (unicode-visible-code-p #x0378))
-         (unicode-whitespace-code-p #x00A0)
-         (unicode-whitespace-code-p #x3000)
-         (not (unicode-whitespace-code-p #x200B))
-         (unicode-visible-code-p #x200B)))
-  t)
-
 ;;; ---------------------------------------------------------------------------
 ;;; Runner
 ;;; ---------------------------------------------------------------------------

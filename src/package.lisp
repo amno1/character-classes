@@ -23,7 +23,4 @@
    #:uppercase-char-p
    #:visible-char-p
    #:whitespace-char-p
-   #:word-char-p
-   #:unicode-visible-code-p
-   #:unicode-whitespace-code-p
-   #:guaranteed-visible-utf8-lead-mask))
+   #:word-char-p))
